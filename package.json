@@ -1,0 +1,21 @@
+{
+  "name": "masking-test",
+  "version": "1.0.0",
+  "description": "신분증 주민등록번호 마스킹 서비스",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "packageManager": "pnpm@10.17.0",
+  "pnpm": {
+    "onlyBuiltDependencies": ["sharp"]
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "multer": "^1.4.5-lts.1",
+    "sharp": "^0.33.0"
+  }
+}

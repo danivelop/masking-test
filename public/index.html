@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>신분증 주민등록번호 마스킹</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f5f5f5;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 40px 20px;
+    }
+    .container {
+      background: white;
+      border-radius: 12px;
+      padding: 32px;
+      max-width: 640px;
+      width: 100%;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+      align-self: flex-start;
+    }
+    h1 { font-size: 22px; color: #1a1a1a; margin-bottom: 6px; }
+    .subtitle { color: #666; margin-bottom: 24px; font-size: 14px; }
+
+    .upload-area {
+      border: 2px dashed #ccc;
+      border-radius: 8px;
+      padding: 40px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .upload-area:hover { border-color: #4a90d9; }
+    .upload-area.dragover { border-color: #4a90d9; background: #f0f7ff; }
+    .upload-area input { display: none; }
+    .upload-icon { font-size: 40px; margin-bottom: 8px; }
+    .upload-text { color: #888; font-size: 14px; }
+    .file-name { color: #333; font-size: 14px; margin-top: 8px; font-weight: 500; }
+
+    .preview { margin-top: 16px; display: none; }
+    .preview img, .result img { max-width: 100%; max-height: 360px; object-fit: contain; border-radius: 8px; border: 1px solid #eee; }
+    .preview-label { font-size: 13px; color: #888; margin-bottom: 6px; }
+
+    .btn {
+      display: block; width: 100%; padding: 14px;
+      border: none; border-radius: 8px; font-size: 16px;
+      cursor: pointer; margin-top: 16px; font-weight: 600;
+      transition: background 0.2s;
+    }
+    .btn-primary { background: #4a90d9; color: white; }
+    .btn-primary:hover { background: #357abd; }
+    .btn-primary:disabled { background: #ccc; cursor: not-allowed; }
+    .btn-download { background: #27ae60; color: white; }
+    .btn-download:hover { background: #219a52; }
+
+    .loading { display: none; text-align: center; margin-top: 20px; color: #666; font-size: 14px; }
+    .spinner {
+      display: inline-block; width: 20px; height: 20px;
+      border: 3px solid #ddd; border-top-color: #4a90d9;
+      border-radius: 50%; animation: spin 0.8s linear infinite;
+      vertical-align: middle; margin-right: 8px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .error { color: #e74c3c; margin-top: 16px; display: none; font-size: 14px; text-align: center; }
+    .result { display: none; margin-top: 24px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>주민등록번호 마스킹</h1>
+    <p class="subtitle">신분증 이미지를 업로드하면 주민등록번호 뒷자리를 자동으로 마스킹합니다.</p>
+
+    <div class="upload-area" id="uploadArea">
+      <div class="upload-icon">🪪</div>
+      <div class="upload-text">클릭하거나 이미지를 드래그하여 업로드</div>
+      <div class="file-name" id="fileName"></div>
+      <input type="file" id="fileInput" accept="image/*">
+    </div>
+
+    <div class="preview" id="originalPreview">
+      <div class="preview-label">원본 이미지</div>
+      <img id="originalImage" alt="원본">
+    </div>
+
+    <button class="btn btn-primary" id="processBtn" disabled>마스킹 처리</button>
+
+    <div class="loading" id="loading">
+      <span class="spinner"></span>OCR 분석 및 마스킹 처리 중… (최대 30초 소요)
+    </div>
+
+    <div class="error" id="error"></div>
+
+    <div class="result" id="result">
+      <div class="preview-label">마스킹 결과</div>
+      <img id="maskedImage" alt="마스킹 결과">
+      <button class="btn btn-download" id="downloadBtn">마스킹된 이미지 다운로드</button>
+    </div>
+  </div>
+
+  <script>
+    const uploadArea = document.getElementById('uploadArea');
+    const fileInput = document.getElementById('fileInput');
+    const fileName = document.getElementById('fileName');
+    const originalPreview = document.getElementById('originalPreview');
+    const originalImage = document.getElementById('originalImage');
+    const processBtn = document.getElementById('processBtn');
+    const loading = document.getElementById('loading');
+    const errorEl = document.getElementById('error');
+    const result = document.getElementById('result');
+    const maskedImage = document.getElementById('maskedImage');
+    const downloadBtn = document.getElementById('downloadBtn');
+
+    let selectedFile = null;
+    let maskedBlobUrl = null;
+
+    uploadArea.addEventListener('click', () => fileInput.click());
+
+    uploadArea.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      uploadArea.classList.add('dragover');
+    });
+    uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragover'));
+    uploadArea.addEventListener('drop', (e) => {
+      e.preventDefault();
+      uploadArea.classList.remove('dragover');
+      if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+    });
+
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files.length) handleFile(fileInput.files[0]);
+    });
+
+    function handleFile(file) {
+      if (!file.type.startsWith('image/')) {
+        showError('이미지 파일만 업로드 가능합니다.');
+        return;
+      }
+      selectedFile = file;
+      fileName.textContent = file.name;
+      originalImage.src = URL.createObjectURL(file);
+      originalPreview.style.display = 'block';
+      processBtn.disabled = false;
+      result.style.display = 'none';
+      errorEl.style.display = 'none';
+    }
+
+    processBtn.addEventListener('click', async () => {
+      if (!selectedFile) return;
+
+      processBtn.disabled = true;
+      loading.style.display = 'block';
+      errorEl.style.display = 'none';
+      result.style.display = 'none';
+
+      const formData = new FormData();
+      formData.append('image', selectedFile);
+
+      try {
+        const res = await fetch('/api/mask', { method: 'POST', body: formData });
+
+        if (!res.ok) {
+          const data = await res.json();
+          throw new Error(data.error || '처리에 실패했습니다.');
+        }
+
+        const blob = await res.blob();
+        if (maskedBlobUrl) URL.revokeObjectURL(maskedBlobUrl);
+        maskedBlobUrl = URL.createObjectURL(blob);
+        maskedImage.src = maskedBlobUrl;
+        result.style.display = 'block';
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        loading.style.display = 'none';
+        processBtn.disabled = false;
+      }
+    });
+
+    downloadBtn.addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = maskedBlobUrl;
+      a.download = 'masked_id.png';
+      a.click();
+    });
+
+    function showError(msg) {
+      errorEl.textContent = msg;
+      errorEl.style.display = 'block';
+    }
+  </script>
+</body>
+</html>
